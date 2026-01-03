@@ -1,0 +1,273 @@
+openapi: 3.0.3
+info:
+  title: Currency Quote Service
+  version: 1.0.0
+  description: >
+    Async quote updates via quote-updates resource. Fetch the latest quote by currency pair.
+
+servers:
+  - url: http://localhost:8080
+
+paths:
+  /api/quote-updates:
+    post:
+      tags: [quote-updates]
+      operationId: CreateQuoteUpdate
+      summary: Create an async quote update
+      description: >
+        Creates an update job for (base, quote). Processing is asynchronous.
+        Clients should poll GET /api/quote-updates/{updateId} until status=done or failed.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Optional idempotency key to deduplicate repeated requests.
+          schema:
+            type: string
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateQuoteUpdateRequest"
+            examples:
+              example:
+                value:
+                  base: EUR
+                  quote: MXN
+      responses:
+        "202":
+          description: Accepted for async processing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuoteUpdate"
+              examples:
+                accepted:
+                  value:
+                    update_id: "0f3a8a49-39d9-4e45-9e7a-2c2c985e8f6c"
+                    pair: EUR/MXN
+                    status: pending
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/quote-updates/{updateId}:
+    get:
+      tags: [quote-updates]
+      operationId: GetQuoteUpdate
+      summary: Get quote update status/result by id
+      description: >
+        Returns update status. When status=done, includes price and updated_at.
+        While pending/in_progress, returns 202.
+      parameters:
+        - name: updateId
+          in: path
+          required: true
+          description: Update job identifier
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Update finished (done or failed)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuoteUpdate"
+              examples:
+                done:
+                  value:
+                    update_id: "0f3a8a49-39d9-4e45-9e7a-2c2c985e8f6c"
+                    pair: EUR/MXN
+                    status: done
+                    price: "18.123456"
+                    updated_at: "2026-01-02T12:34:56Z"
+                failed:
+                  value:
+                    update_id: "0f3a8a49-39d9-4e45-9e7a-2c2c985e8f6c"
+                    pair: EUR/MXN
+                    status: failed
+                    error: "external API timeout"
+                    updated_at: "2026-01-02T12:34:56Z"
+        "202":
+          description: Update is still processing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuoteUpdate"
+              examples:
+                pending:
+                  value:
+                    update_id: "0f3a8a49-39d9-4e45-9e7a-2c2c985e8f6c"
+                    pair: EUR/MXN
+                    status: pending
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/quotes/{base}/{quote}:
+    get:
+      tags: [quotes]
+      operationId: GetLastQuote
+      summary: Get the latest successful quote for a pair
+      parameters:
+        - name: base
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Currency"
+          example: EUR
+        - name: quote
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Currency"
+          example: MXN
+      responses:
+        "200":
+          description: Latest successful quote
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Quote"
+              examples:
+                ok:
+                  value:
+                    pair: EUR/MXN
+                    price: "18.123456"
+                    updated_at: "2026-01-02T12:34:56Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /healthz:
+    get:
+      tags: [system]
+      operationId: Healthz
+      summary: Liveness probe
+      responses:
+        "200":
+          description: OK
+          content:
+            text/plain:
+              schema: { type: string }
+              example: ok
+
+components:
+  responses:
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            bad_request:
+              value:
+                error: bad_request
+                message: invalid input
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            not_found:
+              value:
+                error: not_found
+                message: not found
+    InternalError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            internal_error:
+              value:
+                error: internal_error
+                message: unexpected error
+
+  schemas:
+    Currency:
+      type: string
+      description: Allowed currency codes (service allowlist)
+      enum: [EUR, USD, MXN]
+    Price:
+      type: string
+      description: Decimal string
+      example: "123.456789"
+
+    CreateQuoteUpdateRequest:
+      type: object
+      required: [base, quote]
+      additionalProperties: false
+      properties:
+        base:
+          $ref: "#/components/schemas/Currency"
+        quote:
+          $ref: "#/components/schemas/Currency"
+
+    QuoteUpdateStatus:
+      type: string
+      enum: [pending, in_progress, done, failed]
+
+    QuoteUpdate:
+      type: object
+      required: [update_id, pair, status]
+      properties:
+        update_id:
+          type: string
+          format: uuid
+        pair:
+          type: string
+          example: EUR/MXN
+        status:
+          $ref: "#/components/schemas/QuoteUpdateStatus"
+        price:
+          $ref: "#/components/schemas/Price"
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2026-01-02T12:34:56Z"
+        error:
+          type: string
+          nullable: true
+          example: "external API timeout"
+
+    Quote:
+      type: object
+      required: [pair, price, updated_at]
+      properties:
+        pair:
+          type: string
+          example: EUR/MXN
+        price:
+          $ref: "#/components/schemas/Price"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-01-02T12:34:56Z"
+
+    Error:
+      type: object
+      required: [error, message]
+      additionalProperties: false
+      properties:
+        error:
+          type: string
+          example: bad_request
+        message:
+          type: string
+          example: invalid input

@@ -1,0 +1,68 @@
+openapi: 3.0.3
+info:
+  title: ExchangeRate-API
+  version: "1.0.0"
+  description: >
+    Minimal schema matching only the fields used by the provided Go client:
+    result, error-type, rates.
+
+servers:
+  - url: https://open.er-api.com
+
+paths:
+  /v6/latest/{base_code}:
+    get:
+      operationId: GetLatestRates
+      summary: Get latest exchange rates
+      parameters:
+        - name: base_code
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/CurrencyCode"
+          example: USD
+      responses:
+        "200":
+          description: Minimal response used by the client
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrencyRatesResponse"
+              examples:
+                success:
+                  value:
+                    result: success
+                    rates:
+                      USD: 1
+                      EUR: 0.919
+                error:
+                  value:
+                    result: error
+                    error-type: unsupported-code
+
+components:
+  schemas:
+    CurrencyCode:
+      type: string
+      pattern: "^[A-Z]{3}$"
+      example: USD
+
+    ResponseStatus:
+      type: string
+
+    CurrencyRatesResponse:
+      type: object
+      required: [result]
+      additionalProperties: true
+      properties:
+        result:
+          $ref: "#/components/schemas/ResponseStatus"
+        error-type:
+          type: string
+          description: Present when result=error
+        rates:
+          type: object
+          description: Present when result=success
+          additionalProperties:
+            type: number
+            format: double

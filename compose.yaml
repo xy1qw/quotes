@@ -1,0 +1,56 @@
+x-db-credentials: &db-creds
+  POSTGRES_USER: postgres
+  POSTGRES_PASSWORD: secret
+  POSTGRES_DB: currency_db
+  POSTGRES_PORT: 5432
+  POSTGRES_SSLMODE: disable
+  POSTGRES_HOST: currency_db
+
+networks:
+  internal_net:
+    driver: bridge
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: currency_app
+    restart: always
+    ports:
+      - "8080:8080"
+    environment:
+      EXCHANGE_BASE_URL: "https://open.er-api.com"
+      EXCHANGE_TIMEOUT: "10s"
+
+      HTTP_PORT: 8080
+      HTTP_SHUTDOWN_TIMEOUT: "10s"
+
+      WORKER_COUNT: 5
+      WORKER_INTERVAL: "5s"
+      WORKER_BATCH_SIZE: 100
+      
+      LOG_FORMAT: "text"
+      LOG_LEVEL: "info"
+      <<: *db-creds
+    networks:
+      - internal_net
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:15-alpine
+    container_name: currency_db
+    networks:
+      internal_net:
+        aliases:
+          - currency_db
+    restart: always
+    environment:
+      <<: *db-creds
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d currency_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5

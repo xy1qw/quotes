@@ -1,0 +1,5 @@
+package: exchange
+output: internal/exchange/client.gen.go
+generate:
+  client: true
+  models: true
